@@ -10,12 +10,12 @@ https://d37ci6vzurychx.cloudfront.net/trip-data/green_tripdata_2025-10.parquet
 
 This gives us:
 
-Redpanda (Kafka-compatible broker) on localhost:9092
-Flink Job Manager at http://localhost:8081
-Flink Task Manager
-PostgreSQL on localhost:5432 (user: postgres, password: postgres) -> 5433 in my case 
+* Redpanda (Kafka-compatible broker) on localhost:9092
+* Flink Job Manager at http://localhost:8081
+* Flink Task Manager
+* PostgreSQL on localhost:5432 (user: postgres, password: postgres) -> 5433 in my case 
 
-* create table in db:
+create table in db:
 ```
 CREATE TABLE tripdata (
     lpep_pickup_datetime VARCHAR,
@@ -31,33 +31,35 @@ CREATE TABLE tripdata (
 
 # Question 1. Redpanda version
 Run rpk version inside the Redpanda container:
-
+```
 docker exec -it module7-streaming-redpanda-1 rpk version
-
+```
 What version of Redpanda are you running?
 
 ### Answer: v25.3.9
 
 # Question 2. Sending data to Redpanda
 Create a topic called green-trips:
-
+```
 docker exec -it module7-streaming-redpanda-1  rpk topic create green-trips
+```
 Now write a producer to send the green taxi data to this topic.
 
 Read the parquet file and keep only these columns:
 
-lpep_pickup_datetime
-lpep_dropoff_datetime
-PULocationID
-DOLocationID
-passenger_count
-trip_distance
-tip_amount
-total_amount
+* lpep_pickup_datetime
+* lpep_dropoff_datetime
+* PULocationID
+* DOLocationID
+* passenger_count
+* trip_distance
+* tip_amount
+* total_amount
+
 Convert each row to a dictionary and send it to the green-trips topic. You'll need to handle the datetime columns - convert them to strings before serializing to JSON
 
 Measure the time it takes to send the entire dataset and flush:
-
+```
 from time import time
 
 t0 = time()
@@ -68,12 +70,8 @@ producer.flush()
 
 t1 = time()
 print(f'took {(t1 - t0):.2f} seconds')
+```
 How long did it take to send the data?
-
-10 seconds
-60 seconds
-120 seconds
-300 seconds
 
 ### Answer: took 9.26 seconds
 
@@ -84,14 +82,9 @@ Count how many trips have a trip_distance greater than 5.0 kilometers.
 
 How many trips have trip_distance > 5?
 
-6506
-7506
-8506
-9506
+* 49416 rows in df and in table 'tripdata'. 
 
-49416 rows in df and in table 'tripdata'. 
-
-Query:
+* Query:
 
 ```
 select count(*) 
@@ -104,10 +97,11 @@ where trip_distance > 5
 
 # Part 2: PyFlink (Questions 4-6)
 
-## How to drop and recreate the stream? 
+## How to drop and recreate the stream?
+``` 
  docker exec -it module7-streaming-redpanda-1 rpk topic delete green-trips
  docker exec -it module7-streaming-redpanda-1  rpk topic create green-trips
-
+```
 
 # Question 4. Tumbling window - pickup location
 
@@ -122,10 +116,11 @@ CREATE TABLE tripdata_events_aggregated (
 );
 ```
 * i recreated the stream: 
+```
  docker exec -it module7-streaming-redpanda-1 rpk topic delete green-trips
  docker exec -it module7-streaming-redpanda-1  rpk topic create green-trips
-
-* i submitted the job: docker exec -it module7-streaming-jobmanager-1 flink run -py /opt/src/job/green_tripdata_job_tumbling_window_pul.py
+```
+* i submitted the job: ```docker exec -it module7-streaming-jobmanager-1 flink run -py /opt/src/job/green_tripdata_job_tumbling_window_pul.py```
 
 * i send the events (producer)
 
@@ -137,7 +132,7 @@ FROM tripdata_events_aggregated
 ORDER BY num_trips DESC
 LIMIT 3;
 ```
-
+```
 postgres@localhost:postgres> SELECT PULocationID, num_trips
  FROM tripdata_events_aggregated
  ORDER BY num_trips DESC
@@ -151,6 +146,7 @@ postgres@localhost:postgres> SELECT PULocationID, num_trips
 +--------------+-----------+
 SELECT 3
 Time: 0.007s
+```
 
 ### Answer: 74
 
@@ -182,10 +178,11 @@ CREATE TABLE tripdata_events_streaks (
 ```
 
 * i recreated the stream: 
+```
  docker exec -it module7-streaming-redpanda-1 rpk topic delete green-trips
  docker exec -it module7-streaming-redpanda-1  rpk topic create green-trips
-
-* submit: docker exec -it module7-streaming-jobmanager-1 flink run -py /opt/src/job/green_tripdata_job_session_window.py
+```
+* submit: ```docker exec -it module7-streaming-jobmanager-1 flink run -py /opt/src/job/green_tripdata_job_session_window.py```
 
 * i send the events (producer)
 
@@ -207,7 +204,7 @@ ORDER BY num_trips DESC
 LIMIT 20
 ;
 ```
-
+```
 +--------------+---------------------+---------------------+-----------------+-----------+
 | pulocationid | window_start        | window_end          | window_duration | num_trips |
 |--------------+---------------------+---------------------+-----------------+-----------|
@@ -224,7 +221,7 @@ LIMIT 20
 | 74           | 2025-10-05 19:16:30 | 2025-10-05 20:06:32 | 0:50:02         | 18        |
 | 82           | 2025-10-01 06:51:02 | 2025-10-01 14:13:07 | 7:22:05         | 15        |
 :
-
+```
 
 ### Answer: 236
 This is not in the range of any of the answer options, so i have to go with the highest one given: 
@@ -235,11 +232,6 @@ This is not in the range of any of the answer options, so i have to go with the 
 Create a Flink job that uses a 1-hour tumbling window to compute the total tip_amount per hour (across all locations).
 
 Which hour had the highest total tip amount?
-
-2025-10-01 18:00:00
-2025-10-16 18:00:00
-2025-10-22 08:00:00
-2025-10-30 16:00:00
 
 * i created green_tripdata_job_tumbling_window_tip_amount.py in ./src/jobs/
 * i created the target table in db: 
@@ -253,10 +245,11 @@ CREATE TABLE tripdata_events_tip_amount_hourly (
 ```
 
 * i recreated the stream: 
+```
  docker exec -it module7-streaming-redpanda-1 rpk topic delete green-trips
  docker exec -it module7-streaming-redpanda-1  rpk topic create green-trips
-
-* submit: docker exec -it module7-streaming-jobmanager-1 flink run -py /opt/src/job/green_tripdata_job_tumbling_window_tip_amount.py
+```
+* submit: ```docker exec -it module7-streaming-jobmanager-1 flink run -py /opt/src/job/green_tripdata_job_tumbling_window_tip_amount.py```
 
 * i send the events (producer)
 
